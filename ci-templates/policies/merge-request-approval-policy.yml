@@ -1,0 +1,18 @@
+# OPTIONAL - GitLab Ultimate only.
+# Paste into: Secure > Policies > New policy > Merge request approval policy > .yaml mode
+# (or store in your Security Policy Project as .gitlab/security-policies/policy.yml)
+approval_policy:
+  - name: Block new Critical/High findings
+    description: Require security approval when MRs introduce Critical or High vulnerabilities.
+    enabled: true
+    rules:
+      - type: scan_finding
+        scanners: [sast, dependency_scanning, secret_detection, container_scanning]
+        vulnerabilities_allowed: 0
+        severity_levels: [critical, high]
+        vulnerability_states: [new_needs_triage]
+        branch_type: protected
+    actions:
+      - type: require_approval
+        approvals_required: 1
+        role_approvers: [maintainer]

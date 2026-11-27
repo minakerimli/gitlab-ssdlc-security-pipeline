@@ -1,0 +1,14 @@
+# SCA - open-source dependency vulnerability scanning
+# NOTE: uses the classic template that emits gl-dependency-scanning-report.json
+# (needed by the gate).
+# templates/sca.yml
+include:
+  - template: Security/Dependency-Scanning.gitlab-ci.yml
+
+dependency_scanning:
+  artifacts:
+    reports:
+      dependency_scanning: gl-dependency-scanning-report.json
+    paths:
+      - gl-dependency-scanning-report.json
+    when: always

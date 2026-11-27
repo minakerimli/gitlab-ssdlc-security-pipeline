@@ -1,0 +1,31 @@
+# Container build + image vulnerability scanning
+spec:
+  inputs:
+    dockerfile:
+      description: "Path to the Dockerfile"
+      default: "Dockerfile"
+    context:
+      description: "Docker build context"
+      default: "."
+---
+include:
+  - template: Security/Container-Scanning.gitlab-ci.yml
+
+ssdlc-build-image:
+  stage: build
+  image: docker:27
+  services: [docker:27-dind]
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker build -f "$[[ inputs.dockerfile ]]" -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA" "$[[ inputs.context ]]"
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+
+container_scanning:
+  stage: test
+  needs: [ssdlc-build-image]
+  variables:
+    CS_IMAGE: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+  artifacts:
+    when: always

@@ -1,0 +1,36 @@
+stages: [build, test, gate, report, publish]
+
+include:
+  - project: 'minakerimli/ci-templates'
+    ref: main
+    file: '/templates/sast.yml'
+    inputs:
+      excluded_paths: "tests,tmp,spec"
+  - project: 'minakerimli/ci-templates'
+    ref: main
+    file: '/templates/sca.yml'
+  - project: 'minakerimli/ci-templates'
+    ref: main
+    file: '/templates/secrets.yml'
+    inputs:
+      historic_scan: "false"
+  - project: 'minakerimli/ci-templates'
+    ref: main
+    file: '/templates/container.yml'
+  - project: 'minakerimli/ci-templates'
+    ref: main
+    file: '/templates/gate.yml'
+    inputs:
+      severity_threshold: "High"
+      require_all_scanners: "false"
+  - project: 'minakerimli/ci-templates'
+    ref: main
+    file: '/templates/report.yml'
+
+unit-test:
+  stage: test
+  image: python:3.11-slim
+  before_script:
+    - pip install --no-cache-dir -r requirements.txt
+  script:
+    - python -m unittest discover -s tests -v

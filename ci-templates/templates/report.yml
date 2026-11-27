@@ -1,0 +1,83 @@
+# Vulnerability reporting - HTML + Markdown summary built from all gl-*-report.json files
+spec:
+  inputs:
+    publish_pages:
+      description: "Publish the HTML report to GitLab Pages from the default branch"
+      default: "true"
+---
+security-report:
+  stage: report
+  image: python:3.12-alpine
+  when: always
+  allow_failure: true
+  script:
+    - |
+      python3 - <<'PY'
+      import glob, json, html, os, collections
+      ORDER = ["Critical", "High", "Medium", "Low", "Info", "Unknown"]
+      rows = []
+      counts = collections.defaultdict(collections.Counter)
+      for f in sorted(glob.glob("gl-*-report.json")):
+          scanner = f[3:-12]
+          try:
+              with open(f, encoding="utf-8") as fp:
+                  data = json.load(fp)
+          except Exception:
+              continue
+          for v in data.get("vulnerabilities", []):
+              sev = v.get("severity", "Unknown")
+              loc = v.get("location", {})
+              where = loc.get("file") or loc.get("image") or "-"
+              ids = ", ".join(i.get("value", "") for i in v.get("identifiers", [])[:3])
+              name = v.get("name") or v.get("message") or "n/a"
+              rows.append((scanner, sev, name, where, ids))
+              counts[scanner][sev] += 1
+      rows.sort(key=lambda r: ORDER.index(r[1]) if r[1] in ORDER else 99)
+      os.makedirs("public", exist_ok=True)
+
+      md = ["# Security scan summary", "", "Pipeline: " + os.environ.get("CI_PIPELINE_URL", ""), "",
+            "| Scanner | " + " | ".join(ORDER) + " |", "|---|" + "---|" * len(ORDER)]
+      for sc, c in counts.items():
+          md.append("| " + sc + " | " + " | ".join(str(c.get(s, 0)) for s in ORDER) + " |")
+      with open("security-summary.md", "w", encoding="utf-8") as fp:
+          fp.write("\n".join(md) + "\n")
+
+      colors = {"Critical": "#b71c1c", "High": "#e65100", "Medium": "#f9a825", "Low": "#2e7d32", "Info": "#546e7a", "Unknown": "#757575"}
+      h = ["<html><head><meta charset='utf-8'><title>Security report</title>",
+           "<style>body{font-family:sans-serif;margin:2rem}table{border-collapse:collapse;width:100%}",
+           "td,th{border:1px solid #ccc;padding:6px;text-align:left}th{background:#eee}",
+           ".b{color:#fff;padding:2px 8px;border-radius:4px}</style></head><body>",
+           "<h1>Security scan report</h1>",
+           "<p>Project: " + html.escape(os.environ.get("CI_PROJECT_PATH", "")) +
+           " | Commit: " + html.escape(os.environ.get("CI_COMMIT_SHORT_SHA", "")) +
+           " | Branch: " + html.escape(os.environ.get("CI_COMMIT_REF_NAME", "")) + "</p>",
+           "<h2>Summary</h2><table><tr><th>Scanner</th>" + "".join("<th>" + s + "</th>" for s in ORDER) + "</tr>"]
+      for sc, c in counts.items():
+          h.append("<tr><td>" + html.escape(sc) + "</td>" + "".join("<td>" + str(c.get(s, 0)) + "</td>" for s in ORDER) + "</tr>")
+      h.append("</table><h2>Findings (" + str(len(rows)) + ")</h2><table><tr><th>Severity</th><th>Scanner</th><th>Finding</th><th>Location</th><th>Identifiers</th></tr>")
+      for sc, sev, name, where, ids in rows:
+          h.append("<tr><td><span class='b' style='background:" + colors.get(sev, "#757575") + "'>" + html.escape(sev) + "</span></td><td>" +
+                   html.escape(sc) + "</td><td>" + html.escape(name) + "</td><td>" + html.escape(where) + "</td><td>" + html.escape(ids) + "</td></tr>")
+      h.append("</table></body></html>")
+      with open("public/index.html", "w", encoding="utf-8") as fp:
+          fp.write("\n".join(h))
+      print(open("security-summary.md", encoding="utf-8").read())
+      PY
+  artifacts:
+    when: always
+    paths:
+      - public/
+      - security-summary.md
+
+pages:
+  stage: publish
+  image: alpine:3.20
+  needs: [security-report]
+  script:
+    - echo "Publishing security report to GitLab Pages"
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: '"$[[ inputs.publish_pages ]]" == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: always

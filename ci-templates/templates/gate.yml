@@ -1,0 +1,76 @@
+# Security quality gate - fails the pipeline when findings reach the threshold.
+# Scanner jobs are allow_failure:true by design; THIS job is what blocks the merge.
+spec:
+  inputs:
+    severity_threshold:
+      description: "Block when a finding is at or above this severity"
+      default: "High"
+      options: ["Critical", "High", "Medium", "Low"]
+    exceptions_file:
+      description: "File with accepted-risk IDs (CVE / rule ids), one per line, # for comments"
+      default: ".security-exceptions"
+    require_all_scanners:
+      description: "Fail if any of the 4 scan reports is missing (fail closed)"
+      default: "true"
+---
+security-gate:
+  stage: gate
+  image: alpine:3.20
+  allow_failure: false
+  before_script:
+    - apk add --no-cache jq
+  script:
+    - |
+      set -eu
+      THRESHOLD="$[[ inputs.severity_threshold ]]"
+      EXC_FILE="$[[ inputs.exceptions_file ]]"
+      REQUIRE_ALL="$[[ inputs.require_all_scanners ]]"
+      case "$THRESHOLD" in Critical) T=5;; High) T=4;; Medium) T=3;; *) T=2;; esac
+
+      if [ -f "$EXC_FILE" ]; then
+        EX=$(jq -R -s 'split("\n") | map(select(length>0 and (startswith("#")|not)) | (split("#")[0] // "") | gsub("^\\s+|\\s+$"; "")) | map(select(length>0))' "$EXC_FILE")
+      else
+        EX='[]'
+      fi
+
+      FILTER='def rank: ({"Critical":5,"High":4,"Medium":3,"Low":2,"Info":1})[.] // 0;
+        [.vulnerabilities[]?
+          | select((.severity // "Unknown" | rank) >= $t)
+          | select(any(([.id] + [.identifiers[]?.value])[]; IN($ex[])) | not)]'
+      LIST='.[] | "  [" + (.severity // "Unknown") + "] " + (.name // .message // "n/a") + " @ " + (.location.file // .location.image // "-")'
+
+      : > gate-summary.txt
+      echo "Policy: block on severity >= $THRESHOLD (exceptions: $(echo "$EX" | jq length))" | tee -a gate-summary.txt
+
+      MISSING=0
+      for s in sast dependency-scanning secret-detection container-scanning; do
+        if [ ! -f "gl-$s-report.json" ]; then
+          echo "WARNING: report for '$s' not found" | tee -a gate-summary.txt
+          MISSING=1
+        fi
+      done
+      if [ "$MISSING" = "1" ] && [ "$REQUIRE_ALL" = "true" ]; then
+        echo "GATE FAILED: missing scan report(s) - failing closed." | tee -a gate-summary.txt
+        exit 1
+      fi
+
+      TOTAL=0
+      for f in gl-*-report.json; do
+        [ -f "$f" ] || continue
+        n=$(jq --argjson ex "$EX" --argjson t "$T" "$FILTER | length" "$f")
+        echo "$f: $n blocking finding(s)" | tee -a gate-summary.txt
+        if [ "$n" -gt 0 ]; then
+          jq -r --argjson ex "$EX" --argjson t "$T" "$FILTER | $LIST" "$f" | tee -a gate-summary.txt
+        fi
+        TOTAL=$((TOTAL + n))
+      done
+
+      if [ "$TOTAL" -gt 0 ]; then
+        echo "GATE FAILED: $TOTAL finding(s) at or above $THRESHOLD." | tee -a gate-summary.txt
+        exit 1
+      fi
+      echo "GATE PASSED" | tee -a gate-summary.txt
+  artifacts:
+    when: always
+    paths:
+      - gate-summary.txt

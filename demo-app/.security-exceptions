@@ -1,0 +1,5 @@
+# Accepted risks. One ID per line (CVE or rule id).
+# Always add: issue link + expiry date.
+# Example:
+# CVE-2099-0000   # https://gitlab.example/issues/1  expires 2026-12-31
+python.lang.security.audit.sqli.python-sqlite-sqli   # False positive on parameterized query - https://gitlab.com/minakerimli/demo-app/-/issues/1 expires 2026-12-31

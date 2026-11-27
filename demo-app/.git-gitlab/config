@@ -1,0 +1,13 @@
+[core]
+	repositoryformatversion = 0
+	filemode = false
+	bare = false
+	logallrefupdates = true
+	symlinks = false
+	ignorecase = true
+[user]
+	name = Mina Karimli
+	email = minaakerimli@gmail.com
+[remote "origin"]
+	url = https://gitlab.com/minakerimli/demo-app.git
+	fetch = +refs/heads/*:refs/remotes/origin/*

@@ -1,0 +1,12 @@
+# SAST - static source code analysis (Semgrep-based GitLab analyzer)
+spec:
+  inputs:
+    excluded_paths:
+      description: "Comma-separated paths SAST should skip"
+      default: "spec,test,tests,tmp,node_modules,.git"
+---
+include:
+  - template: Security/SAST.gitlab-ci.yml
+
+variables:
+  SAST_EXCLUDED_PATHS: "$[[ inputs.excluded_paths ]]"
